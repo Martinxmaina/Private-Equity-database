@@ -1,0 +1,164 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* ─── Google Fonts ──────────────────────────────────────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+
+@theme {
+  /* ── Surface Hierarchy ────────────────────────────────────────── */
+  --color-surface:                  #faf8ff;   /* canvas */
+  --color-surface-container-low:    #f2f3ff;   /* sections */
+  --color-surface-container-lowest: #ffffff;   /* cards that pop */
+  --color-surface-container-high:   #e2e7ff;   /* inset / nested panels */
+  --color-surface-variant:          rgba(242, 243, 255, 0.60); /* glass */
+
+  /* ── On-Surface Text ──────────────────────────────────────────── */
+  --color-on-surface:         #131b2e;   /* body text – never pure black */
+  --color-on-surface-variant: #474747;   /* secondary / meta text */
+  --color-outline-variant:    rgba(198, 198, 198, 0.15); /* ghost border */
+
+  /* ── Primary Actions ──────────────────────────────────────────── */
+  --color-primary:            #000000;
+  --color-primary-container:  #3b3b3b;
+  --color-on-primary:         #e2e2e2;
+
+  /* ── Legacy aliases kept for compatibility ───────────────────── */
+  --color-paper:              #ffffff;
+  --color-black:              #0f172a;
+
+  /* ── Typography ───────────────────────────────────────────────── */
+  --font-display: 'Manrope', sans-serif;
+  --font-sans:    'Inter', sans-serif;
+}
+
+/* ─── Base ───────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-size: 16px;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: 'kern' 1, 'liga' 1;
+    -webkit-font-smoothing: antialiased;
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    min-height: 100dvh;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+}
+
+/* ─── Utility Classes ─────────────────────────────────────────────── */
+
+/* Scrollbar hide */
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Spring-physics transition */
+.spring-transition {
+  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Ambient diffusion shadow – floating elements only */
+.ambient-shadow {
+  box-shadow: 0 20px 40px -4px rgba(19, 27, 46, 0.06);
+}
+
+/* Glass capsule – for nav bar */
+.glass-capsule {
+  background: rgba(242, 243, 255, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(198, 198, 198, 0.15);
+}
+
+/* Ghost border – accessible fallback only */
+.ghost-border {
+  border: 1px solid rgba(198, 198, 198, 0.15);
+}
+
+/* Tonal surface layers */
+.surface          { background-color: var(--color-surface); }
+.surface-low      { background-color: var(--color-surface-container-low); }
+.surface-lowest   { background-color: var(--color-surface-container-lowest); }
+.surface-high     { background-color: var(--color-surface-container-high); }
+
+/* Primary CTA gradient sheen (mimics polycarbonate) */
+.primary-gradient {
+  background: radial-gradient(ellipse at 60% 40%, #3b3b3b 0%, #000000 70%);
+}
+
+/* Grain/noise overlay */
+.grain-overlay::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 200px;
+}
+
+/* Input style — no box look */
+.input-tonal {
+  background-color: var(--color-surface-container-low);
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  outline: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.input-tonal:focus {
+  background-color: var(--color-surface-container-lowest);
+  border-color: rgba(0, 0, 0, 0.20);
+  box-shadow: 0 0 0 3px rgba(0,0,0,0.04);
+}
+
+/* Shimmer animation for elite progress bars */
+@keyframes shimmer {
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
+}
+.shimmer {
+  background: linear-gradient(90deg, #000 25%, #444 50%, #000 75%);
+  background-size: 200% auto;
+  animation: shimmer 2.4s linear infinite;
+}
+
+/* Staggered entry animation */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.fade-up {
+  animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.fade-up-delay-1 { animation-delay: 0.05s; }
+.fade-up-delay-2 { animation-delay: 0.10s; }
+.fade-up-delay-3 { animation-delay: 0.15s; }
+.fade-up-delay-4 { animation-delay: 0.20s; }
+
+/* Select style */
+.select-tonal {
+  background-color: var(--color-surface-container-low);
+  border: 1px solid rgba(198, 198, 198, 0.25);
+  border-radius: 0.625rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--color-on-surface);
+  outline: none;
+  width: 100%;
+  transition: border-color 0.2s, background-color 0.2s;
+  appearance: none;
+}
+.select-tonal:focus {
+  background-color: var(--color-surface-container-lowest);
+  border-color: rgba(0,0,0,0.3);
+}
