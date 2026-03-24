@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, Plus, Download, Filter, ArrowUpDown, ChevronDown, BookmarkPlus } from 'lucide-react';
 import { toast } from 'sonner';
-import { exportFirms, addToSavedList } from '../api';
+import { exportFirms } from '../api';
 import { supabase, isRealtimeEnabled } from '../utils/supabase';
+import { downloadObjectsAsCsv } from '../utils/csvExport';
 import { TEMP_FIRMS } from '../utils/mockData';
 import type { Firm } from '../types/database';
 import clsx from 'clsx';
@@ -103,6 +104,33 @@ export default function Firms() {
   const getUniques = (key: keyof Firm) => Array.from(new Set(firmsData.map(f => f[key]).filter(Boolean))).sort() as string[];
   const updateFilter = (key: string, value: string) => setFilters(prev => ({ ...prev, [key]: value }));
 
+  const serverExportEnabled = import.meta.env.VITE_ENABLE_SERVER_EXPORT === 'true';
+
+  const handleExport = async () => {
+    if (filteredFirms.length === 0) {
+      toast.error('Nothing to export');
+      return;
+    }
+    if (serverExportEnabled) {
+      try {
+        await exportFirms({ entity: 'firms', filters });
+        toast.success('Export triggered');
+        return;
+      } catch {
+        toast.message('Server export failed; downloaded CSV instead.');
+      }
+    }
+    downloadObjectsAsCsv(
+      filteredFirms as unknown as Record<string, unknown>[],
+      'firms-export.csv',
+    );
+    toast.success('Downloaded CSV', {
+      description: serverExportEnabled
+        ? 'Visible rows saved (fallback after server error).'
+        : 'Visible rows saved. Enable VITE_ENABLE_SERVER_EXPORT for n8n webhook.',
+    });
+  };
+
   const handleAddToList = async (e: React.MouseEvent, firmId: string) => {
     e.stopPropagation();
     const listId = rowListPick[firmId];
@@ -193,10 +221,7 @@ export default function Firms() {
           </button>
           <button
             type="button"
-            onClick={async () => {
-              try { await exportFirms({ entity: 'firms', filters }); toast.success('Export triggered'); }
-              catch (e) { console.error(e); toast.error('Export failed'); }
-            }}
+            onClick={handleExport}
             className="inline-flex items-center gap-2 primary-gradient text-[#e2e2e2] px-5 py-2.5 rounded-full text-sm font-semibold spring-transition hover:opacity-90 hover:scale-[1.01] active:scale-[0.98]"
           >
             <Download size={16} /> Export

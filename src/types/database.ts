@@ -17,7 +17,9 @@ export interface Firm {
   enrichment_state?: string | null;
   symbol?: string | null;
   color?: string | null;
-  // Contact
+  /** Linked people row for primary; email validity uses this contact when set */
+  primary_contact_id?: string | null;
+  // Contact (denormalized; may be synced from primary_contact_id)
   primary_contact?: string | null;
   primary_contact_title?: string | null;
   primary_contact_email?: string | null;

@@ -1,4 +1,4 @@
-import { X, Mail, Phone, MapPin, Building2, Linkedin, ExternalLink, Activity, Globe, Verified, Clock } from 'lucide-react';
+import { X, Mail, Phone, MapPin, Building2, Linkedin, ExternalLink, Activity, Globe, Verified, Clock, Trash2 } from 'lucide-react';
 import type { Contact } from '../types/database';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -6,6 +6,8 @@ import { useNavigate } from 'react-router-dom';
 interface ContactModalProps {
   contact: Contact | any | null;
   onClose: () => void;
+  /** If set, shows a delete control (parent runs confirm + API). */
+  onRequestDelete?: (contact: Contact) => void;
 }
 
 function VerificationBadge({ status }: { status?: any }) {
@@ -65,7 +67,7 @@ function DataRow({ label, value, icon: Icon, href }: { label: string; value?: an
   );
 }
 
-export default function ContactModal({ contact, onClose }: ContactModalProps) {
+export default function ContactModal({ contact, onClose, onRequestDelete }: ContactModalProps) {
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -120,12 +122,26 @@ export default function ContactModal({ contact, onClose }: ContactModalProps) {
               </p>
             </div>
           </div>
-          <button 
-            onClick={onClose}
-            className="p-1.5 -mr-1.5 text-[#474747] hover:text-[#131b2e] hover:surface-low rounded-full spring-transition shrink-0"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onRequestDelete && (
+              <button
+                type="button"
+                title="Delete contact"
+                onClick={() => onRequestDelete(contact)}
+                className="p-1.5 text-[#474747] hover:text-[#dc2626] hover:bg-[#fef2f2] rounded-full spring-transition"
+                aria-label="Delete contact"
+              >
+                <Trash2 size={18} strokeWidth={2} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 -mr-1.5 text-[#474747] hover:text-[#131b2e] hover:surface-low rounded-full spring-transition"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Content */}

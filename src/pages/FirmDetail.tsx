@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, Globe, MapPin, Mail, Phone, ExternalLink, Building2, 
-  ChevronRight, Loader2, Users, Save, StickyNote, Activity as ActivityIcon, Target, Verified, Clock
+  ChevronRight, Loader2, Users, Save, StickyNote, Activity as ActivityIcon, Target, Verified, Clock,
+  Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getFirmDetail } from '../api';
@@ -11,7 +12,6 @@ import { TEMP_CONTACTS, TEMP_FIRMS } from '../utils/mockData';
 import type { Firm, Contact } from '../types/database';
 import ContactModal from '../components/ContactModal';
 import clsx from 'clsx';
-import { useMemo } from 'react';
 
 function StatCard({ label, value }: { label: string; value: string | null | undefined }) {
   return (
@@ -72,6 +72,48 @@ function VerificationBadge({ status }: { status?: string | null }) {
   );
 }
 
+/** Firm-level enrichment pipeline state — color: good green, bad red, risky yellow. */
+function EnrichmentStateBadge({ state }: { state?: string | null }) {
+  const raw = state?.trim() ?? '';
+  if (!raw) {
+    return <span className="text-xs font-semibold text-[#474747]">—</span>;
+  }
+  const norm = raw.toLowerCase();
+  const bad =
+    norm.includes('bad') ||
+    norm.includes('invalid') ||
+    norm.includes('fail') ||
+    norm.includes('error');
+  const risky =
+    norm.includes('risky') ||
+    norm.includes('catch_all') ||
+    norm.includes('catch-all') ||
+    norm.includes('warning');
+  const good =
+    norm.includes('good') ||
+    norm.includes('complete') ||
+    norm.includes('success') ||
+    norm.includes('verified') ||
+    norm === 'ok' ||
+    norm.includes('done');
+  let cls =
+    'text-[9px] font-bold uppercase tracking-widest px-2 py-1 rounded-md leading-none border font-sans';
+  if (bad) {
+    cls +=
+      ' text-[#dc2626] bg-[#fef2f2] border-[#dc2626]/20';
+  } else if (risky) {
+    cls +=
+      ' text-[#b45309] bg-[#fffbeb] border-[#b45309]/25';
+  } else if (good) {
+    cls +=
+      ' text-[#059669] bg-[#ecfdf5] border-[#059669]/20';
+  } else {
+    cls +=
+      ' text-[#474747] bg-[#f4f4f5] border-[#c6c6c6]/40';
+  }
+  return <span className={cls}>{raw}</span>;
+}
+
 export default function FirmDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -82,6 +124,61 @@ export default function FirmDetail() {
   const [savingNotes, setSavingNotes] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'people' | 'notes'>('overview');
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
+  const [primarySaving, setPrimarySaving] = useState(false);
+
+  const deleteContactById = async (contact: Contact) => {
+    if (!window.confirm(`Delete ${contact.name || 'this contact'}? This cannot be undone.`)) return;
+    const prev = contacts;
+    setContacts(cur => cur.filter(c => c.id !== contact.id));
+    setSelectedContact(cur => (cur?.id === contact.id ? null : cur));
+    try {
+      const { error } = await supabase.from('contacts').delete().eq('id', contact.id);
+      if (error) throw error;
+      toast.success('Contact deleted');
+      if (id) await fetchFirm(id);
+    } catch {
+      setContacts(prev);
+      toast.error('Could not delete contact');
+    }
+  };
+
+  const applyPrimaryContact = async (contact: Contact | null) => {
+    if (!firm || !id) return;
+    if (contact && contact.firm_id !== id) {
+      toast.error('This person must belong to this firm');
+      return;
+    }
+    setPrimarySaving(true);
+    const patch = contact
+      ? {
+          primary_contact_id: contact.id,
+          primary_contact: contact.name,
+          primary_contact_title: contact.title ?? null,
+          primary_contact_email: contact.email ?? null,
+          primary_contact_phone:
+            contact.phone_numbers && contact.phone_numbers !== 'N/A'
+              ? contact.phone_numbers
+              : null,
+        }
+      : {
+          primary_contact_id: null as string | null,
+          primary_contact: null as string | null,
+          primary_contact_title: null as string | null,
+          primary_contact_email: null as string | null,
+          primary_contact_phone: null as string | null,
+        };
+    try {
+      const { error } = await supabase.from('firms').update(patch).eq('id', id);
+      if (error) throw error;
+      setFirm(prev => (prev ? { ...prev, ...patch } : null));
+      toast.success(contact ? 'Primary contact saved' : 'Primary contact cleared');
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not update primary contact');
+    } finally {
+      setPrimarySaving(false);
+    }
+  };
 
   const fetchFirm = useCallback(async (firmId: string) => {
     try {
@@ -132,6 +229,24 @@ export default function FirmDetail() {
 		}
   };
 
+  const contactsForGrouping = useMemo(() => {
+    const pid = firm?.primary_contact_id;
+    if (!pid) return contacts;
+    return contacts.filter(c => c.id !== pid);
+  }, [contacts, firm?.primary_contact_id]);
+
+  const primaryPerson = useMemo(() => {
+    if (!firm) return { kind: 'none' as const };
+    const linked = firm.primary_contact_id
+      ? contacts.find(c => c.id === firm.primary_contact_id)
+      : undefined;
+    if (linked) return { kind: 'linked' as const, contact: linked };
+    if (firm.primary_contact) {
+      return { kind: 'legacy' as const };
+    }
+    return { kind: 'none' as const };
+  }, [firm, contacts]);
+
   const groupedContacts = useMemo(() => {
     const groups: { label: string; contacts: Contact[] }[] = [
       { label: 'Executive & Partner', contacts: [] },
@@ -142,7 +257,7 @@ export default function FirmDetail() {
       { label: 'Other', contacts: [] },
     ];
 
-    contacts.forEach(c => {
+    contactsForGrouping.forEach(c => {
       const raw = (c.seniority || c.title || '').toLowerCase();
       if (raw.includes('partner') || raw.includes('c-level') || raw.includes('chief') || raw.includes('founder') || raw.includes('executive')) {
         groups[0].contacts.push(c);
@@ -160,7 +275,7 @@ export default function FirmDetail() {
     });
 
     return groups.filter(g => g.contacts.length > 0);
-  }, [contacts]);
+  }, [contactsForGrouping]);
 
   if (loading) {
     return (
@@ -318,7 +433,6 @@ export default function FirmDetail() {
                   <DataCell label="Primary investor type" value={firm.primary_investor_type} />
                   <DataCell label="Other investor types" value={firm.other_investor_types} />
                   <DataCell label="Status" value={firm.status} />
-                  <DataCell label="Enrichment state" value={firm.enrichment_state} />
                   <DataCell label="Investment professionals" value={firm.investment_professionals} />
                 </div>
               </section>
@@ -328,17 +442,77 @@ export default function FirmDetail() {
           {activeTab === 'people' && (
             <section className="surface-lowest rounded-3xl p-8" style={{ backgroundColor: '#ffffff' }}>
               <div className="flex items-center justify-between mb-8">
-                <SectionTitle icon={Users}>Team members</SectionTitle>
+                <SectionTitle icon={Users}>People</SectionTitle>
                 <span className="text-[10px] font-bold text-[#474747] uppercase tracking-widest px-3 py-1 surface-low rounded-full">
-                  {contacts.length + (firm.primary_contact ? 1 : 0)} Total
+                  {contacts.length} on record
                 </span>
               </div>
 
               <div className="space-y-4">
-                {/* Primary Contact */}
-                {firm.primary_contact && (
+                {primaryPerson.kind === 'linked' && (
                   <div className="surface-low rounded-2xl p-5 border border-[#c6c6c6]/20">
-                    <p className="text-[9px] font-bold text-[#474747] uppercase tracking-widest mb-3">Primary Contact</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <p className="text-[9px] font-bold text-[#474747] uppercase tracking-widest flex items-center gap-2">
+                        <Star size={12} className="text-[#b45309]" fill="currentColor" /> Primary contact
+                      </p>
+                      <button
+                        type="button"
+                        disabled={primarySaving}
+                        onClick={() => void applyPrimaryContact(null)}
+                        className="text-[10px] font-bold uppercase tracking-wider text-[#474747] hover:text-[#dc2626] spring-transition disabled:opacity-40"
+                      >
+                        Clear primary
+                      </button>
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedContact(primaryPerson.contact)}
+                        className="flex items-center gap-4 text-left spring-transition rounded-xl hover:opacity-90"
+                      >
+                        <div className="w-12 h-12 rounded-[0.8rem] primary-gradient text-[#e2e2e2] flex items-center justify-center font-bold text-lg shrink-0">
+                          {primaryPerson.contact.first_name?.charAt(0) || primaryPerson.contact.name.charAt(0)}
+                        </div>
+                        <div>
+                          <p className="font-bold text-[#131b2e] text-[15px]">{primaryPerson.contact.name}</p>
+                          {primaryPerson.contact.title && (
+                            <p className="text-xs text-[#474747] font-medium">{primaryPerson.contact.title}</p>
+                          )}
+                        </div>
+                      </button>
+                      <div className="flex flex-col gap-3 sm:items-end">
+                        <div className="flex flex-wrap items-center gap-2 justify-end">
+                          <span className="text-[10px] font-bold text-[#474747] uppercase tracking-wider">Email validity</span>
+                          <VerificationBadge status={primaryPerson.contact.email_verification_status} />
+                        </div>
+                        {primaryPerson.contact.email && (
+                          <a
+                            href={`mailto:${primaryPerson.contact.email}`}
+                            className="flex items-center gap-2 text-sm text-[#474747] hover:text-[#131b2e] font-medium spring-transition"
+                          >
+                            <Mail size={13} /> {primaryPerson.contact.email}
+                          </a>
+                        )}
+                        {primaryPerson.contact.phone_numbers && primaryPerson.contact.phone_numbers !== 'N/A' && (
+                          <a
+                            href={`tel:${primaryPerson.contact.phone_numbers}`}
+                            className="flex items-center gap-2 text-sm text-[#474747] hover:text-[#131b2e] font-medium spring-transition"
+                          >
+                            <Phone size={13} /> {primaryPerson.contact.phone_numbers}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {primaryPerson.kind === 'legacy' && firm.primary_contact && (
+                  <div className="surface-low rounded-2xl p-5 border border-[#c6c6c6]/20">
+                    <p className="text-[9px] font-bold text-[#474747] uppercase tracking-widest mb-3">Primary contact (from firm record)</p>
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      <span className="text-[10px] font-bold text-[#474747] uppercase tracking-wider">Enrichment state</span>
+                      <EnrichmentStateBadge state={firm.enrichment_state} />
+                    </div>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="flex items-center gap-4">
                         <div className="w-12 h-12 rounded-[0.8rem] primary-gradient text-[#e2e2e2] flex items-center justify-center font-bold text-lg shrink-0">
@@ -346,23 +520,37 @@ export default function FirmDetail() {
                         </div>
                         <div>
                           <p className="font-bold text-[#131b2e] text-[15px]">{firm.primary_contact}</p>
-                          {firm.primary_contact_title && <p className="text-xs text-[#474747] font-medium">{firm.primary_contact_title}</p>}
+                          {firm.primary_contact_title && (
+                            <p className="text-xs text-[#474747] font-medium">{firm.primary_contact_title}</p>
+                          )}
                         </div>
                       </div>
                       <div className="flex flex-col gap-2 sm:items-end">
                         {firm.primary_contact_email && firm.primary_contact_email !== 'N/A' && (
-                          <a href={`mailto:${firm.primary_contact_email}`} className="flex items-center gap-2 text-sm text-[#474747] hover:text-[#131b2e] font-medium spring-transition">
+                          <a
+                            href={`mailto:${firm.primary_contact_email}`}
+                            className="flex items-center gap-2 text-sm text-[#474747] hover:text-[#131b2e] font-medium spring-transition"
+                          >
                             <Mail size={13} /> {firm.primary_contact_email}
                           </a>
                         )}
                         {firm.primary_contact_phone && firm.primary_contact_phone !== 'N/A' && (
-                          <a href={`tel:${firm.primary_contact_phone}`} className="flex items-center gap-2 text-sm text-[#474747] hover:text-[#131b2e] font-medium spring-transition">
+                          <a
+                            href={`tel:${firm.primary_contact_phone}`}
+                            className="flex items-center gap-2 text-sm text-[#474747] hover:text-[#131b2e] font-medium spring-transition"
+                          >
                             <Phone size={13} /> {firm.primary_contact_phone}
                           </a>
                         )}
                       </div>
                     </div>
                   </div>
+                )}
+
+                {primaryPerson.kind === 'none' && contacts.length > 0 && (
+                  <p className="text-sm text-[#474747] font-medium px-1">
+                    Choose <span className="font-bold text-[#131b2e]">Set as primary</span> on a team member to track email validity here.
+                  </p>
                 )}
 
                 {/* Other Contacts Grouped */}
@@ -373,35 +561,68 @@ export default function FirmDetail() {
                     </p>
                     <div className="grid md:grid-cols-2 gap-4">
                       {group.contacts.map(c => (
-                        <div 
-                          key={c.id} 
-                          onClick={() => setSelectedContact(c)}
-                          className="surface-low rounded-2xl p-4 flex gap-3 hover:surface-high spring-transition group cursor-pointer"
+                        <div
+                          key={c.id}
+                          className="surface-low rounded-2xl p-4 flex flex-col gap-3 hover:surface-high spring-transition group border border-transparent hover:border-[#c6c6c6]/25"
                         >
-                          <div className="w-10 h-10 rounded-xl surface-high text-[#131b2e] flex items-center justify-center font-bold text-base shrink-0 group-hover:bg-[#e2e7ff] spring-transition">
-                            {c.first_name?.charAt(0) || c.name.charAt(0)}
-                          </div>
-                          <div className="min-w-0 flex-1 flex flex-col gap-1">
-                            <div className="flex items-center gap-2">
-                              <p className="font-bold text-[#131b2e] text-sm truncate leading-none">{c.name}</p>
-                              <VerificationBadge status={c.email_verification_status} />
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedContact(c)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedContact(c);
+                              }
+                            }}
+                            className="flex gap-3 text-left w-full cursor-pointer"
+                          >
+                            <div className="w-10 h-10 rounded-xl surface-high text-[#131b2e] flex items-center justify-center font-bold text-base shrink-0 group-hover:bg-[#e2e7ff] spring-transition">
+                              {c.first_name?.charAt(0) || c.name.charAt(0)}
                             </div>
-                            {c.title && <p className="text-[11px] text-[#474747] font-medium truncate leading-none mt-0.5">{c.title}</p>}
-                            {c.email && (
-                              <a href={`mailto:${c.email}`} onClick={e => e.stopPropagation()} className="text-xs text-[#474747] hover:text-[#131b2e] underline-offset-2 hover:underline truncate block mt-1">
-                                {c.email}
-                              </a>
-                            )}
-                            {c.phone_numbers && c.phone_numbers !== 'N/A' && (
-                              <a href={`tel:${c.phone_numbers}`} onClick={e => e.stopPropagation()} className="text-xs text-[#474747] hover:text-[#131b2e] underline-offset-2 hover:underline truncate block flex items-center gap-1 mt-0.5">
-                                <Phone size={10} /> {c.phone_numbers}
-                              </a>
-                            )}
-                            {c.linkedin && (
-                              <a href={c.linkedin} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="text-xs text-[#474747] hover:text-[#131b2e] underline-offset-2 hover:underline truncate block flex items-center gap-1 mt-0.5">
-                                <ExternalLink size={10} /> LinkedIn
-                              </a>
-                            )}
+                            <div className="min-w-0 flex-1 flex flex-col gap-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-bold text-[#131b2e] text-sm truncate leading-none">{c.name}</p>
+                                <VerificationBadge status={c.email_verification_status} />
+                              </div>
+                              {c.title && <p className="text-[11px] text-[#474747] font-medium truncate leading-none mt-0.5">{c.title}</p>}
+                            </div>
+                          </div>
+                          {c.email && (
+                            <a
+                              href={`mailto:${c.email}`}
+                              className="text-xs text-[#474747] hover:text-[#131b2e] underline-offset-2 hover:underline truncate"
+                            >
+                              {c.email}
+                            </a>
+                          )}
+                          {c.phone_numbers && c.phone_numbers !== 'N/A' && (
+                            <a
+                              href={`tel:${c.phone_numbers}`}
+                              className="text-xs text-[#474747] hover:text-[#131b2e] underline-offset-2 hover:underline truncate flex items-center gap-1"
+                            >
+                              <Phone size={10} /> {c.phone_numbers}
+                            </a>
+                          )}
+                          {c.linkedin && (
+                            <a
+                              href={c.linkedin}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-[#474747] hover:text-[#131b2e] underline-offset-2 hover:underline truncate flex items-center gap-1"
+                            >
+                              <ExternalLink size={10} /> LinkedIn
+                            </a>
+                          )}
+                          <div className="flex justify-end pt-1 border-t border-[#c6c6c6]/15">
+                            <button
+                              type="button"
+                              disabled={primarySaving}
+                              onClick={() => void applyPrimaryContact(c)}
+                              className="text-[10px] font-bold uppercase tracking-wider text-[#131b2e] px-3 py-1.5 rounded-full surface-high hover:bg-[#e2e7ff] spring-transition disabled:opacity-40"
+                            >
+                              Set as primary
+                            </button>
                           </div>
                         </div>
                       ))}
@@ -409,7 +630,9 @@ export default function FirmDetail() {
                   </div>
                 ))}
 
-                {!firm.primary_contact && contacts.length === 0 && (
+                {!firm.primary_contact &&
+                  !firm.primary_contact_id &&
+                  contacts.length === 0 && (
                   <div className="py-12 text-center text-[#474747]">
                     <Users size={32} className="mx-auto mb-3 opacity-20" />
                     <p className="font-medium text-sm">No team members on record.</p>
@@ -479,7 +702,11 @@ export default function FirmDetail() {
         </div>
       </div>
       
-      <ContactModal contact={selectedContact} onClose={() => setSelectedContact(null)} />
+      <ContactModal
+        contact={selectedContact}
+        onClose={() => setSelectedContact(null)}
+        onRequestDelete={(c) => void deleteContactById(c)}
+      />
     </div>
   );
 }

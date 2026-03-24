@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { Key, BookOpen, LogOut, Settings, UserCircle, ChevronRight, Shield, Bell } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Key, BookOpen, LogOut, UserCircle, ChevronRight, Shield, Bell } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import ApiKeys from './ApiKeys';
 import Docs from './Docs';

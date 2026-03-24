@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  Area, AreaChart, Cell
+  XAxis, YAxis, Tooltip, ResponsiveContainer,
+  Area, AreaChart
 } from 'recharts';
 import clsx from 'clsx';
 import {

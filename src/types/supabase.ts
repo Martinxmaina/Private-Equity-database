@@ -141,6 +141,7 @@ export type Database = {
           industry_focus: string | null
           internal_notes: string | null
           name: string
+          primary_contact_id: string | null
           stage: string | null
           status: string | null
           symbol: string | null
@@ -158,6 +159,7 @@ export type Database = {
           industry_focus?: string | null
           internal_notes?: string | null
           name: string
+          primary_contact_id?: string | null
           stage?: string | null
           status?: string | null
           symbol?: string | null
@@ -175,6 +177,7 @@ export type Database = {
           industry_focus?: string | null
           internal_notes?: string | null
           name?: string
+          primary_contact_id?: string | null
           stage?: string | null
           status?: string | null
           symbol?: string | null
